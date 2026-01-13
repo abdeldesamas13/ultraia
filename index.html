@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>UltraIA (gratuit, dans ton navigateur)</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; }
+    body { margin: 0; background: #0b0f14; color: #e8eef6; }
+    header { padding: 18px 20px; border-bottom: 1px solid #1f2a37; position: sticky; top: 0; background: rgba(11,15,20,.92); backdrop-filter: blur(8px); }
+    h1 { margin: 0; font-size: 18px; letter-spacing: .3px; }
+    main { max-width: 1100px; margin: 0 auto; padding: 18px; display: grid; grid-template-columns: 1.3fr .9fr; gap: 16px; }
+    @media (max-width: 900px){ main{ grid-template-columns: 1fr; } }
+    .card { background: #0f1620; border: 1px solid #1f2a37; border-radius: 16px; padding: 14px; box-shadow: 0 8px 20px rgba(0,0,0,.25); }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    textarea, input, select { width: 100%; border-radius: 12px; border: 1px solid #223043; background:#0b111a; color:#e8eef6; padding: 10px 12px; outline: none; }
+    textarea { min-height: 120px; resize: vertical; }
+    button {
+      border: 1px solid #2b3b52; background: #132033; color: #e8eef6;
+      padding: 10px 12px; border-radius: 12px; cursor: pointer;
+    }
+    button:hover { background:#182a43; }
+    button:disabled { opacity:.55; cursor:not-allowed; }
+    .muted { color:#9fb1c7; font-size: 13px; }
+    .pill { font-size: 12px; padding: 4px 8px; border:1px solid #223043; border-radius: 999px; color:#9fb1c7; }
+    .chat { display: flex; flex-direction: column; gap: 10px; max-height: 520px; overflow: auto; padding-right: 6px; }
+    .msg { padding: 10px 12px; border-radius: 14px; border: 1px solid #223043; line-height: 1.35; white-space: pre-wrap; }
+    .me { background: #0b111a; }
+    .ai { background: #101c2b; }
+    .kpi { display:flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace; }
+    .small { font-size: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="row" style="justify-content:space-between">
+      <h1>UltraIA (gratuit) · IA dans ton navigateur</h1>
+      <div class="row">
+        <span class="pill" id="status">Prêt à charger un modèle</span>
+        <button id="btnLoad">Charger l’IA</button>
+      </div>
+    </div>
+    <div class="muted">Aucune clé API. Pas de serveur. Le “prix” c’est le téléchargement du modèle et la vitesse de ton appareil.</div>
+  </header>
+
+  <main>
+    <section class="card">
+      <div class="row" style="justify-content:space-between">
+        <h2 style="margin:0;font-size:16px;">Chat IA</h2>
+        <div class="row">
+          <label class="muted">Mode</label>
+          <select id="mode" style="width:auto">
+            <option value="chat">Chat</option>
+            <option value="summarize">Résumé</option>
+            <option value="rewrite">Réécriture / correction</option>
+            <option value="translate">Traduction (FR↔EN)</option>
+            <option value="rag">Recherche intelligente (dans tes notes)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="kpi">
+        <span class="pill">Modèle: <span class="mono" id="modelName">—</span></span>
+        <span class="pill">Backend: <span class="mono" id="backend">—</span></span>
+      </div>
+
+      <div class="chat" id="chat"></div>
+
+      <div style="margin-top:10px" class="row">
+        <textarea id="input" placeholder="Écris ici… (ex: ‘Résume ce texte’, ‘Corrige-moi’, ‘Explique comme si j’avais 12 ans’, etc.)"></textarea>
+      </div>
+
+      <div class="row" style="margin-top:10px; justify-content:space-between;">
+        <div class="row">
+          <button id="btnSend" disabled>Envoyer</button>
+          <button id="btnClear">Effacer</button>
+        </div>
+        <div class="muted small" id="hint">Charge l’IA pour commencer.</div>
+      </div>
+    </section>
+
+    <aside class="card">
+      <h2 style="margin:0 0 10px;font-size:16px;">Notes pour la “recherche intelligente”</h2>
+      <div class="muted">Colle ici tes docs/notes. Le site fera une recherche sémantique simplifiée + répondra avec contexte.</div>
+      <textarea id="notes" placeholder="Ex: Mon produit: ... / FAQ: ... / Politique de retour: ..."></textarea>
+      <div class="row" style="margin-top:10px; justify-content:space-between;">
+        <button id="btnIndex" disabled>Indexer</button>
+        <span class="pill">Chunks: <span class="mono" id="chunks">0</span></span>
+      </div>
+
+      <hr style="border:0;border-top:1px solid #1f2a37;margin:14px 0">
+
+      <h3 style="margin:0 0 8px;font-size:14px;">Conseils</h3>
+      <ul class="muted" style="margin:0;padding-left:18px;line-height:1.4">
+        <li>Sur mobile, c’est plus lent. Sur PC ça passe mieux.</li>
+        <li>Si ça rame: utilise un modèle plus petit.</li>
+        <li>Tout reste local, sauf si toi tu ajoutes une API.</li>
+      </ul>
+
+      <div style="margin-top:12px" class="muted small mono" id="log"></div>
+    </aside>
+  </main>
+
+  <script type="module">
+    // IA 100% navigateur via Transformers.js (WebGPU si dispo, sinon WASM)
+    import { pipeline, env } from "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2";
+
+    // Optimisations et cache
+    env.allowLocalModels = false;
+    env.useBrowserCache = true;
+
+    const el = (id) => document.getElementById(id);
+    const chatEl = el("chat");
+    const statusEl = el("status");
+    const modelNameEl = el("modelName");
+    const backendEl = el("backend");
+    const logEl = el("log");
+
+    const btnLoad = el("btnLoad");
+    const btnSend = el("btnSend");
+    const btnClear = el("btnClear");
+    const btnIndex = el("btnIndex");
+
+    const input = el("input");
+    const mode = el("mode");
+    const notes = el("notes");
+    const chunksEl = el("chunks");
+
+    let generator = null;   // text-generation
+    let embedder = null;    // feature-extraction
+    let indexed = [];       // { text, vec }
+
+    const addMsg = (who, text) => {
+      const div = document.createElement("div");
+      div.className = `msg ${who}`;
+      div.textContent = text;
+      chatEl.appendChild(div);
+      chatEl.scrollTop = chatEl.scrollHeight;
+    };
+
+    const setStatus = (t) => statusEl.textContent = t;
+    const log = (t) => logEl.textContent = t;
+
+    function cosineSim(a, b){
+      let dot=0, na=0, nb=0;
+      for(let i=0;i<a.length;i++){ dot += a[i]*b[i]; na += a[i]*a[i]; nb += b[i]*b[i]; }
+      return dot / (Math.sqrt(na)*Math.sqrt(nb) + 1e-12);
+    }
+
+    function chunkText(text, maxLen=600){
+      const parts = [];
+      const clean = text.replace(/\r/g,"").trim();
+      if(!clean) return parts;
+      const paras = clean.split(/\n{2,}/);
+      for(const p of paras){
+        if(p.length <= maxLen){ parts.push(p); continue; }
+        for(let i=0;i<p.length;i+=maxLen){
+          parts.push(p.slice(i, i+maxLen));
+        }
+      }
+      return parts.filter(Boolean);
+    }
+
+    async function ensureLoaded(){
+      if(generator && embedder) return;
+
+      setStatus("Chargement du modèle…");
+      log("Téléchargement du modèle et initialisation. Selon ton réseau et ton appareil, ça peut être long.");
+
+      // Modèles légers (gratuits). Tu peux changer pour plus gros si tu assumes la lenteur.
+      const genModel = "Xenova/distilgpt2"; // petit, rapide, pas le plus malin
+      const embModel = "Xenova/all-MiniLM-L6-v2"; // embeddings corrects
+
+      modelNameEl.textContent = `${genModel} + ${embModel}`;
+
+      try {
+        // text-generation
+        generator = await pipeline("text-generation", genModel, {
+          progress_callback: (p) => {
+            if (p?.status) setStatus(p.status);
+          }
+        });
+
+        // embeddings
+        embedder = await pipeline("feature-extraction", embModel);
+
+        // Backend info (approx)
+        backendEl.textContent = (navigator.gpu ? "WebGPU (si activé)" : "WASM");
+
+        setStatus("IA prête");
+        btnSend.disabled = false;
+        btnIndex.disabled = false;
+        log("OK. Si tu veux de meilleures réponses: branche une API externe (option B).");
+      } catch (e) {
+        console.error(e);
+        setStatus("Erreur de chargement");
+        log("Échec du chargement. Essaie un autre navigateur (Chrome/Edge) ou vérifie ton réseau.");
+      }
+    }
+
+    async function embed(text){
+      const out = await embedder(text, { pooling: "mean", normalize: true });
+      // out.data est un Float32Array
+      return Array.from(out.data);
+    }
+
+    async function indexNotes(){
+      const text = notes.value.trim();
+      indexed = [];
+      chunksEl.textContent = "0";
+      if(!text){ log("Rien à indexer."); return; }
+
+      setStatus("Indexation…");
+      const chunks = chunkText(text, 700);
+      for(const c of chunks){
+        const vec = await embed(c);
+        indexed.push({ text: c, vec });
+      }
+      chunksEl.textContent = String(indexed.length);
+      setStatus("IA prête");
+      log(`Indexation terminée: ${indexed.length} morceaux.`);
+    }
+
+    function buildPrompt(userText){
+      const m = mode.value;
+
+      if(m === "summarize"){
+        return `Résume le texte suivant en français, en 6 points max:\n\n${userText}\n\nRésumé:`;
+      }
+      if(m === "rewrite"){
+        return `Corrige et améliore ce texte en français (clair, naturel, sans changer le sens):\n\n${userText}\n\nVersion améliorée:`;
+      }
+      if(m === "translate"){
+        return `Traduis le texte. Si c’est français, traduis en anglais. Si c’est anglais, traduis en français.\n\nTexte:\n${userText}\n\nTraduction:`;
+      }
+      if(m === "rag"){
+        return `Tu es un assistant. Utilise le CONTEXTE ci-dessous pour répondre. Si le contexte est insuffisant, dis-le.\n\nCONTEXTE:\n{context}\n\nQUESTION:\n${userText}\n\nRÉPONSE:`;
+      }
+      // chat
+      return `Utilisateur: ${userText}\nAssistant:`;
+    }
+
+    async function retrieveContext(query){
+      if(indexed.length === 0) return "";
+      const qv = await embed(query);
+      const scored = indexed
+        .map(x => ({ ...x, score: cosineSim(qv, x.vec) }))
+        .sort((a,b) => b.score - a.score)
+        .slice(0, 4);
+
+      return scored.map(s => `- (${s.score.toFixed(3)}) ${s.text}`).join("\n\n");
+    }
+
+    async function run(){
+      const text = input.value.trim();
+      if(!text) return;
+
+      addMsg("me", text);
+      input.value = "";
+
+      await ensureLoaded();
+
+      let prompt = buildPrompt(text);
+
+      if(mode.value === "rag"){
+        const context = await retrieveContext(text);
+        prompt = prompt.replace("{context}", context || "Aucun contexte indexé.");
+      }
+
+      addMsg("ai", "…");
+
+      // remplace le dernier msg "…" par la réponse
+      const last = chatEl.lastChild;
+
+      // Génération: distilgpt2 n’est pas conversationnel, donc on cadre avec prompt.
+      const out = await generator(prompt, {
+        max_new_tokens: 180,
+        temperature: 0.7,
+        top_p: 0.9,
+        repetition_penalty: 1.1
+      });
+
+      const full = out?.[0]?.generated_text ?? "";
+      // On essaie de couper le prompt pour afficher juste la suite
+      let answer = full.startsWith(prompt) ? full.slice(prompt.length) : full;
+      answer = answer.trim() || "(Aucune sortie. Oui, ça arrive.)";
+
+      last.textContent = answer;
+    }
+
+    btnLoad.addEventListener("click", ensureLoaded);
+    btnSend.addEventListener("click", run);
+    btnClear.addEventListener("click", () => { chatEl.innerHTML = ""; });
+    btnIndex.addEventListener("click", async () => { await ensureLoaded(); await indexNotes(); });
+
+    input.addEventListener("keydown", (e) => {
+      if(e.key === "Enter" && (e.ctrlKey || e.metaKey)) run();
+    });
+
+    // Petit message d’accueil
+    addMsg("ai", "Charge l’IA, puis écris. Ctrl/Cmd+Entrée pour envoyer. Pour la recherche intelligente: colle des notes à droite et clique Indexer.");
+  </script>
+</body>
+</html>
